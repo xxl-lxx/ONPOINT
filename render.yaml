@@ -13,9 +13,9 @@ services:
       - key: GEMINI_API_KEY
         sync: false
       - key: GEMINI_TEXT_MODEL
-        value: gemini-2.5-flash
+        value: gemini-3.1-flash-lite
       - key: GEMINI_IMAGE_MODEL
-        value: gemini-2.5-flash-image
+        value: gemini-3.1-flash-image
       - key: ONPOINT_ACCESS_PASSWORD
         sync: false
       - key: ONPOINT_SESSION_SECRET
@@ -23,11 +23,10 @@ services:
       - key: CORS_ORIGINS
         value: https://onpoint-ai-studio.onrender.com
 
-  - type: web
-    name: onpoint-ai-studio
-    runtime: static
-    buildCommand: npm ci && npm run build
-    staticPublishPath: ./dist
+staticSites:
+  - name: onpoint-ai-studio
+    buildCommand: npm install && npm run build
+    publishPath: ./dist
     plan: free
     envVars:
       - key: VITE_API_BASE_URL
