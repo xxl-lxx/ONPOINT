@@ -21,7 +21,7 @@ services:
       - key: ONPOINT_SESSION_SECRET
         generateValue: true
       - key: CORS_ORIGINS
-        value: "*"
+        value: https://onpoint-ai-studio.onrender.com
 
   - type: web
     name: onpoint-ai-studio
