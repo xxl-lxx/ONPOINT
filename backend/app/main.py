@@ -1,0 +1,199 @@
+from __future__ import annotations
+
+import base64
+import hashlib
+import hmac
+import json
+import os
+import secrets
+import time
+from typing import Literal
+
+from fastapi import Depends, FastAPI, Header, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
+from google import genai
+from google.genai import types
+from pydantic import BaseModel, Field
+
+APP_ENV = os.getenv("APP_ENV", "development")
+GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "")
+GEMINI_TEXT_MODEL = os.getenv("GEMINI_TEXT_MODEL", "gemini-2.5-flash")
+GEMINI_IMAGE_MODEL = os.getenv("GEMINI_IMAGE_MODEL", "gemini-2.5-flash-image")
+ACCESS_PASSWORD = os.getenv("ONPOINT_ACCESS_PASSWORD", "")
+SESSION_SECRET = os.getenv("ONPOINT_SESSION_SECRET", "")
+ALLOWED_ORIGINS = [x.strip() for x in os.getenv("CORS_ORIGINS", "http://localhost:3000,http://localhost:5173").split(",") if x.strip()]
+
+app = FastAPI(title="ONPOINT AI API", version="0.2.0", docs_url="/api/docs" if APP_ENV != "production" else None)
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=ALLOWED_ORIGINS,
+    allow_credentials=True,
+    allow_methods=["GET", "POST"],
+    allow_headers=["Authorization", "Content-Type"],
+)
+
+
+class LoginRequest(BaseModel):
+    password: str = Field(min_length=1, max_length=256)
+
+
+class ImageReference(BaseModel):
+    mime_type: Literal["image/jpeg", "image/png", "image/webp"]
+    data_base64: str = Field(min_length=16, max_length=12_000_000)
+
+
+class GenerationRequest(BaseModel):
+    project_name: str = Field(min_length=1, max_length=160)
+    vehicle_type: str = Field(min_length=1, max_length=100)
+    target_market: str = Field(default="Global", max_length=100)
+    target_user: str = Field(default="", max_length=1000)
+    design_brief: str = Field(min_length=10, max_length=5000)
+    constraints: str = Field(default="", max_length=3000)
+    design_theme: str = Field(default="", max_length=500)
+    style: str = Field(default="", max_length=300)
+    innovation_level: int = Field(default=7, ge=1, le=10)
+    extra_direction: str = Field(default="", max_length=3000)
+    candidate_count: int = Field(default=1, ge=1, le=4)
+    references: list[ImageReference] = Field(default_factory=list, max_length=4)
+
+
+class ReferenceAnalysisRequest(BaseModel):
+    references: list[ImageReference] = Field(min_length=1, max_length=4)
+    focus: str = Field(default="比例、姿态、体块、结构、曲面、灯光与材料", max_length=1000)
+
+
+def _b64url(data: bytes) -> str:
+    return base64.urlsafe_b64encode(data).rstrip(b"=").decode("ascii")
+
+
+def _issue_token() -> str:
+    if not SESSION_SECRET:
+        raise HTTPException(status_code=503, detail="服务端尚未配置 ONPOINT_SESSION_SECRET")
+    now = int(time.time())
+    header = _b64url(json.dumps({"alg": "HS256", "typ": "JWT"}).encode())
+    payload = _b64url(json.dumps({"sub": "onpoint-user", "iat": now, "exp": now + 12 * 3600}).encode())
+    signing = f"{header}.{payload}".encode()
+    signature = hmac.new(SESSION_SECRET.encode(), signing, hashlib.sha256).digest()
+    return f"{header}.{payload}.{_b64url(signature)}"
+
+
+def require_session(authorization: str | None = Header(default=None)) -> dict:
+    if not authorization or not authorization.startswith("Bearer "):
+        raise HTTPException(status_code=401, detail="请先登录 ONPOINT AI")
+    token = authorization[7:].strip()
+    try:
+        header, payload, signature = token.split(".")
+        expected = _b64url(hmac.new(SESSION_SECRET.encode(), f"{header}.{payload}".encode(), hashlib.sha256).digest())
+        if not hmac.compare_digest(signature, expected):
+            raise ValueError("signature")
+        claims = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
+        if claims.get("exp", 0) < time.time():
+            raise ValueError("expired")
+        return claims
+    except Exception:
+        raise HTTPException(status_code=401, detail="登录已失效，请重新登录")
+
+
+def _client() -> genai.Client:
+    if not GEMINI_API_KEY:
+        raise HTTPException(status_code=503, detail="服务端尚未配置 GEMINI_API_KEY")
+    return genai.Client(api_key=GEMINI_API_KEY)
+
+
+def _decode_reference(ref: ImageReference) -> bytes:
+    try:
+        data = base64.b64decode(ref.data_base64, validate=True)
+    except Exception:
+        raise HTTPException(status_code=400, detail="参考图片编码无效")
+    if len(data) > 8 * 1024 * 1024:
+        raise HTTPException(status_code=413, detail="单张参考图片不能超过 8MB")
+    return data
+
+
+@app.get("/health")
+def health():
+    return {
+        "status": "ok",
+        "service": "onpoint-ai-api",
+        "version": "0.2.0",
+        "image_model_configured": bool(GEMINI_API_KEY),
+        "session_configured": bool(SESSION_SECRET and ACCESS_PASSWORD),
+    }
+
+
+@app.post("/api/auth/login")
+def login(body: LoginRequest):
+    if not ACCESS_PASSWORD or not SESSION_SECRET:
+        raise HTTPException(status_code=503, detail="登录服务未配置，请联系项目管理员")
+    if not hmac.compare_digest(body.password, ACCESS_PASSWORD):
+        raise HTTPException(status_code=401, detail="访问口令不正确")
+    return {"access_token": _issue_token(), "token_type": "bearer", "expires_in": 43200}
+
+
+@app.post("/api/v1/references/analyze")
+def analyze_references(body: ReferenceAnalysisRequest, _: dict = Depends(require_session)):
+    client = _client()
+    contents: list = [
+        "你是一名资深汽车造型设计总监。请分析用户上传的参考图，提取可迁移的设计规律，而不是复述物体。"
+        f"重点维度：{body.focus}。请用中文输出：1.可观察事实；2.造型特征；3.可迁移设计原则；"
+        "4.转译到汽车外饰时的建议；5.不建议直接复制的部分。无法确认的信息请明确标注，不要臆测。"
+    ]
+    for ref in body.references:
+        contents.append(types.Part.from_bytes(data=_decode_reference(ref), mime_type=ref.mime_type))
+    try:
+        response = client.models.generate_content(model=GEMINI_TEXT_MODEL, contents=contents)
+        return {"analysis": response.text or "模型未返回文本分析", "model": GEMINI_TEXT_MODEL}
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"参考图分析失败：{str(exc)[:400]}")
+
+
+@app.post("/api/v1/concepts/generate")
+def generate_concepts(body: GenerationRequest, _: dict = Depends(require_session)):
+    client = _client()
+    prompt = f"""
+你是一名世界级汽车概念设计总监与汽车视觉创意专家。请生成一张高质量汽车概念设计视觉图。
+项目：{body.project_name}
+车型：{body.vehicle_type}；目标市场：{body.target_market}
+目标用户：{body.target_user}
+设计任务：{body.design_brief}
+主导主题：{body.design_theme}
+审美风格：{body.style}
+创新程度：{body.innovation_level}/10
+必须遵守：{body.constraints}
+本轮补充：{body.extra_direction}
+设计要求：
+- 重点表现完整汽车的整车比例、姿态、轮径、座舱体量、前后悬和轮廓关系。
+- 建立清晰的主形面、体块结构、曲面张力与前后端识别特征。
+- 设计必须具有原创性和专业汽车设计美感，避免常规量产车套壳、无意义装饰堆砌。
+- 视觉表达为高质量汽车设计概念渲染，完整车辆，前方四分之三视角，干净摄影棚背景。
+- 参考图只提取形态规律与设计逻辑，不复制其具体产品或商标。
+- 画面中不要出现文字、标签、水印、拼贴边框或多个视角。
+只输出图像，不要输出文字说明。
+"""
+    contents: list = [prompt]
+    for ref in body.references:
+        contents.append(types.Part.from_bytes(data=_decode_reference(ref), mime_type=ref.mime_type))
+    outputs = []
+    try:
+        for index in range(body.candidate_count):
+            response = client.models.generate_content(
+                model=GEMINI_IMAGE_MODEL,
+                contents=contents,
+                config=types.GenerateContentConfig(response_modalities=["IMAGE"]),
+            )
+            image_data = None
+            mime_type = "image/png"
+            for candidate in (response.candidates or []):
+                for part in (candidate.content.parts or []):
+                    if part.inline_data and part.inline_data.data:
+                        image_data = part.inline_data.data
+                        mime_type = part.inline_data.mime_type or mime_type
+                        break
+                if image_data:
+                    break
+            if not image_data:
+                raise RuntimeError("模型没有返回图像内容")
+            outputs.append({"index": index + 1, "mime_type": mime_type, "data_base64": base64.b64encode(image_data).decode("ascii")})
+        return {"status": "completed", "model": GEMINI_IMAGE_MODEL, "outputs": outputs}
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"概念图生成失败：{str(exc)[:500]}")
