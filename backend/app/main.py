@@ -27,7 +27,7 @@ app = FastAPI(title="ONPOINT AI API", version="0.2.0", docs_url="/api/docs" if A
 app.add_middleware(
     CORSMiddleware,
     allow_origins=ALLOWED_ORIGINS,
-    allow_credentials=True,
+    allow_credentials=False,
     allow_methods=["GET", "POST"],
     allow_headers=["Authorization", "Content-Type"],
 )
