@@ -17,8 +17,8 @@ from pydantic import BaseModel, Field
 
 APP_ENV = os.getenv("APP_ENV", "development")
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "")
-GEMINI_TEXT_MODEL = os.getenv("GEMINI_TEXT_MODEL", "gemini-2.5-flash")
-GEMINI_IMAGE_MODEL = os.getenv("GEMINI_IMAGE_MODEL", "gemini-2.5-flash-image")
+GEMINI_TEXT_MODEL = os.getenv("GEMINI_TEXT_MODEL", "gemini-3.1-flash-lite")
+GEMINI_IMAGE_MODEL = os.getenv("GEMINI_IMAGE_MODEL", "gemini-3.1-flash-image")
 ACCESS_PASSWORD = os.getenv("ONPOINT_ACCESS_PASSWORD", "")
 SESSION_SECRET = os.getenv("ONPOINT_SESSION_SECRET", "")
 ALLOWED_ORIGINS = [x.strip() for x in os.getenv("CORS_ORIGINS", "http://localhost:3000,http://localhost:5173").split(",") if x.strip()]
@@ -170,27 +170,37 @@ def generate_concepts(body: GenerationRequest, _: dict = Depends(require_session
 - 画面中不要出现文字、标签、水印、拼贴边框或多个视角。
 只输出图像，不要输出文字说明。
 """
-    contents: list = [prompt]
+    contents: list = [{"type": "text", "text": prompt}]
     for ref in body.references:
-        contents.append(types.Part.from_bytes(data=_decode_reference(ref), mime_type=ref.mime_type))
+        contents.append({
+            "type": "image",
+            "mime_type": ref.mime_type,
+            "data": base64.b64encode(_decode_reference(ref)).decode("ascii"),
+        })
     outputs = []
     try:
         for index in range(body.candidate_count):
-            response = client.models.generate_content(
+            interaction = client.interactions.create(
                 model=GEMINI_IMAGE_MODEL,
-                contents=contents,
-                config=types.GenerateContentConfig(response_modalities=["IMAGE"]),
+                input=contents,
+                response_format={"type": "image", "mime_type": "image/png", "aspect_ratio": "16:9", "image_size": "2K"},
             )
             image_data = None
             mime_type = "image/png"
-            for candidate in (response.candidates or []):
-                for part in (candidate.content.parts or []):
-                    if part.inline_data and part.inline_data.data:
-                        image_data = part.inline_data.data
-                        mime_type = part.inline_data.mime_type or mime_type
+            output_image = getattr(interaction, "output_image", None)
+            if output_image and getattr(output_image, "data", None):
+                image_data = base64.b64decode(output_image.data)
+                mime_type = getattr(output_image, "mime_type", None) or mime_type
+            if not image_data:
+                for step in (getattr(interaction, "steps", None) or []):
+                    if getattr(step, "type", None) == "model_output":
+                        for part in (getattr(step, "content", None) or []):
+                            if getattr(part, "type", None) == "image" and getattr(part, "data", None):
+                                image_data = base64.b64decode(part.data)
+                                mime_type = getattr(part, "mime_type", None) or mime_type
+                                break
+                    if image_data:
                         break
-                if image_data:
-                    break
             if not image_data:
                 raise RuntimeError("模型没有返回图像内容")
             outputs.append({"index": index + 1, "mime_type": mime_type, "data_base64": base64.b64encode(image_data).decode("ascii")})
