@@ -1,45 +1,30 @@
-<!DOCTYPE html>
-<html lang="en">
+<!doctype html>
+<html lang="zh-CN">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>AutoRender AI</title>
-    <script src="https://cdn.tailwindcss.com"></script>
+    <meta name="theme-color" content="#101318" />
+    <meta name="description" content="ONPOINT AI — Automotive Creative Intelligence Platform." />
+    <title>ONPOINT AI — Automotive Creative Studio</title>
+    <meta http-equiv="refresh" content="0;url=/concept-studio.html" />
     <style>
-      /* Custom Scrollbar for dark theme */
-      ::-webkit-scrollbar {
-        width: 8px;
-        height: 8px;
-      }
-      ::-webkit-scrollbar-track {
-        background: #1e1e1e; 
-      }
-      ::-webkit-scrollbar-thumb {
-        background: #333; 
-        border-radius: 4px;
-      }
-      ::-webkit-scrollbar-thumb:hover {
-        background: #555; 
-      }
-      body {
-        background-color: #0f0f0f;
-        color: #e2e8f0;
-      }
+      *{box-sizing:border-box}body{margin:0;min-height:100vh;background:#101318;color:#eef2f6;font-family:Inter,Arial,"Noto Sans SC",sans-serif;display:grid;place-items:center}
+      main{width:min(560px,calc(100% - 40px));padding:36px;border:1px solid #303b49;border-radius:16px;background:#171e28}
+      .brand{font-size:12px;letter-spacing:.22em;color:#a9b9ca}.mark{width:34px;height:34px;border:1px solid #91a8bd;border-radius:9px;display:grid;place-items:center;margin-bottom:24px;font-weight:700}
+      h1{font-size:30px;letter-spacing:-.04em;margin:12px 0}p{color:#a7b2c0;line-height:1.7;font-size:14px}
+      a{display:inline-block;margin-top:18px;padding:12px 18px;border-radius:8px;background:#e6edf4;color:#17212b;text-decoration:none;font-size:13px;font-weight:700}
+      .hint{font-size:11px;color:#788797;margin-top:18px}
     </style>
-  <script type="importmap">
-{
-  "imports": {
-    "react": "https://aistudiocdn.com/react@^19.2.0",
-    "react-dom/": "https://aistudiocdn.com/react-dom@^19.2.0/",
-    "react/": "https://aistudiocdn.com/react@^19.2.0/",
-    "@google/genai": "https://aistudiocdn.com/@google/genai@^1.30.0",
-    "lucide-react": "https://aistudiocdn.com/lucide-react@^0.554.0",
-    "three": "https://unpkg.com/three@0.160.0/build/three.module.js"
-  }
-}
-</script>
-</head>
+    <script>window.location.replace("/concept-studio.html");</script>
+  </head>
   <body>
-    <div id="root"></div>
+    <main>
+      <div class="mark">O</div>
+      <div class="brand">ONPOINT AI</div>
+      <h1>Automotive Creative Intelligence</h1>
+      <p>正在进入汽车概念创意工作区……</p>
+      <a href="/concept-studio.html">进入 Concept Creation Studio</a>
+      <div class="hint">如果页面没有自动跳转，请点击上方入口。</div>
+    </main>
   </body>
 </html>
