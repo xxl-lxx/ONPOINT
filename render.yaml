@@ -23,10 +23,11 @@ services:
       - key: CORS_ORIGINS
         value: https://onpoint-ai-studio.onrender.com
 
-staticSites:
-  - name: onpoint-ai-studio
+  - type: web
+    name: onpoint-ai-studio
+    runtime: static
     buildCommand: npm install && npm run build
-    publishPath: ./dist
+    staticPublishPath: ./dist
     plan: free
     envVars:
       - key: VITE_API_BASE_URL
