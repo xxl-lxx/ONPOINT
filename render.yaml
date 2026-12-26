@@ -1,0 +1,36 @@
+services:
+  - type: web
+    name: onpoint-ai-api
+    runtime: python
+    rootDir: backend
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    plan: free
+    envVars:
+      - key: APP_ENV
+        value: production
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GEMINI_TEXT_MODEL
+        value: gemini-3.1-flash-lite
+      - key: GEMINI_IMAGE_MODEL
+        value: gemini-3.1-flash-image
+      - key: ONPOINT_ACCESS_PASSWORD
+        sync: false
+      - key: ONPOINT_SESSION_SECRET
+        generateValue: true
+      - key: CORS_ORIGINS
+        value: https://onpoint-ai-studio.onrender.com
+
+  - type: web
+    name: onpoint-ai-studio
+    runtime: static
+    buildCommand: npm install && npm run build
+    staticPublishPath: ./dist
+    envVars:
+      - key: VITE_API_BASE_URL
+        fromService:
+          type: web
+          name: onpoint-ai-api
+          envVarKey: RENDER_EXTERNAL_URL
