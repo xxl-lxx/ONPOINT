@@ -21,12 +21,12 @@ services:
       - key: ONPOINT_SESSION_SECRET
         generateValue: true
       - key: CORS_ORIGINS
-        value: https://onpoint-ai-studio.onrender.com
-  - type: web
-    name: onpoint-ai-studio
-    runtime: static
+        sync: false
+
+staticSites:
+  - name: onpoint-ai-studio
     buildCommand: npm ci && npm run build
-    staticPublishPath: ./dist
+    publishPath: ./dist
     envVars:
       - key: VITE_API_BASE_URL
-        value: https://onpoint-ai-api.onrender.com
+        sync: false
