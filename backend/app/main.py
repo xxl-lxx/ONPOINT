@@ -24,6 +24,7 @@ GEMINI_TEXT_MODEL = os.getenv("GEMINI_TEXT_MODEL", "gemini-3.1-flash-lite")
 GEMINI_IMAGE_MODEL = os.getenv("GEMINI_IMAGE_MODEL", "gemini-3.1-flash-image")
 VOLCENGINE_API_KEY = os.getenv("VOLCENGINE_API_KEY", "")
 VOLCENGINE_IMAGE_MODEL = os.getenv("VOLCENGINE_IMAGE_MODEL", "doubao-seedream-5-0-pro-260628")
+VOLCENGINE_VISION_MODEL = os.getenv("VOLCENGINE_VISION_MODEL", "doubao-seed-1-6-vision-250815")
 VOLCENGINE_BASE_URL = os.getenv("VOLCENGINE_BASE_URL", "https://ark.cn-beijing.volces.com/api/v3")
 ACCESS_PASSWORD = os.getenv("ONPOINT_ACCESS_PASSWORD", "")
 SESSION_SECRET = os.getenv("ONPOINT_SESSION_SECRET", "")
@@ -140,18 +141,65 @@ def login(body: LoginRequest):
 
 @app.post("/api/v1/references/analyze")
 def analyze_references(body: ReferenceAnalysisRequest, _: dict = Depends(require_session)):
-    client = _client()
-    contents: list = [
-        "你是一名资深汽车造型设计总监。请分析用户上传的参考图，提取可迁移的设计规律，而不是复述物体。"
-        f"重点维度：{body.focus}。请用中文输出：1.可观察事实；2.造型特征；3.可迁移设计原则；"
-        "4.转译到汽车外饰时的建议；5.不建议直接复制的部分。无法确认的信息请明确标注，不要臆测。"
-    ]
+    """Analyze reference images with Volcengine Ark vision; Gemini is not required."""
+    if not VOLCENGINE_API_KEY:
+        raise HTTPException(status_code=503, detail="服务端尚未配置 VOLCENGINE_API_KEY")
+    request_id = secrets.token_hex(4)
+    user_content = [{
+        "type": "text",
+        "text": (
+            "你是一名资深汽车造型设计总监。请分析用户上传的参考图，提取可迁移的设计规律，而不是复述物体。"
+            f"重点维度：{body.focus}。请用中文输出：1.可观察事实；2.造型特征；3.可迁移设计原则；"
+            "4.转译到汽车外饰时的建议；5.不建议直接复制的部分。无法确认的信息请明确标注，不要臆测。"
+        ),
+    }]
     for ref in body.references:
-        contents.append(types.Part.from_bytes(data=_decode_reference(ref), mime_type=ref.mime_type))
+        encoded = base64.b64encode(_decode_reference(ref)).decode("ascii")
+        user_content.append({
+            "type": "image_url",
+            "image_url": {"url": f"data:{ref.mime_type};base64,{encoded}"},
+        })
+    payload = {
+        "model": VOLCENGINE_VISION_MODEL,
+        "messages": [{"role": "user", "content": user_content}],
+        "max_tokens": 3000,
+        "temperature": 0.2,
+        "stream": False,
+    }
+    request = urllib.request.Request(
+        f"{VOLCENGINE_BASE_URL.rstrip('/')}/chat/completions",
+        data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+        headers={
+            "Content-Type": "application/json",
+            "Authorization": f"Bearer {VOLCENGINE_API_KEY}",
+        },
+        method="POST",
+    )
     try:
-        response = client.models.generate_content(model=GEMINI_TEXT_MODEL, contents=contents)
-        return {"analysis": response.text or "模型未返回文本分析", "model": GEMINI_TEXT_MODEL}
+        logger.info("reference_analysis[%s] provider_request model=%s images=%s", request_id, VOLCENGINE_VISION_MODEL, len(body.references))
+        with urllib.request.urlopen(request, timeout=120) as response:
+            result = json.loads(response.read().decode("utf-8"))
+        choices = result.get("choices") or []
+        message = choices[0].get("message", {}) if choices else {}
+        content = message.get("content", "")
+        if isinstance(content, list):
+            content = "\n".join(
+                part.get("text", "") for part in content
+                if isinstance(part, dict) and part.get("type") in ("text", "output_text")
+            )
+        if not isinstance(content, str) or not content.strip():
+            raise RuntimeError("视觉模型未返回有效文本分析")
+        logger.info("reference_analysis[%s] completed model=%s", request_id, VOLCENGINE_VISION_MODEL)
+        return {"analysis": content.strip(), "model": VOLCENGINE_VISION_MODEL}
+    except urllib.error.HTTPError as exc:
+        detail = exc.read().decode("utf-8", errors="replace")[:700]
+        logger.exception("reference_analysis[%s] provider_http_error status=%s", request_id, exc.code)
+        raise HTTPException(status_code=502, detail=f"火山引擎视觉分析失败（HTTP {exc.code}）：{detail}")
+    except urllib.error.URLError as exc:
+        logger.exception("reference_analysis[%s] provider_network_error", request_id)
+        raise HTTPException(status_code=502, detail=f"火山引擎视觉分析网络请求失败：{str(exc.reason)[:300]}")
     except Exception as exc:
+        logger.exception("reference_analysis[%s] analysis_error", request_id)
         raise HTTPException(status_code=502, detail=f"参考图分析失败：{str(exc)[:400]}")
 
 
