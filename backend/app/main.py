@@ -16,7 +16,7 @@ from fastapi import Depends, FastAPI, Header, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from google import genai
 from google.genai import types
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field\n\nfrom .model_registry import public_catalog, model_catalog
 
 APP_ENV = os.getenv("APP_ENV", "development")
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "")
@@ -26,7 +26,7 @@ ACCESS_PASSWORD = os.getenv("ONPOINT_ACCESS_PASSWORD", "")
 SESSION_SECRET = os.getenv("ONPOINT_SESSION_SECRET", "")
 ALLOWED_ORIGINS = [x.strip() for x in os.getenv("CORS_ORIGINS", "http://localhost:3000,http://localhost:5173").split(",") if x.strip()]
 
-app = FastAPI(title="ONPOINT AI API", version="0.2.0", docs_url="/api/docs" if APP_ENV != "production" else None)
+app = FastAPI(title="ONPOINT AI API", version="2.0.0", docs_url="/api/docs" if APP_ENV != "production" else None)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=ALLOWED_ORIGINS,
@@ -118,12 +118,69 @@ def health():
     return {
         "status": "ok",
         "service": "onpoint-ai-api",
-        "version": "0.2.0",
+        "version": "2.0.0",\n        "platform": "ONPOINT V2",\n        "providers": {item["provider"]: any(m["configured"] for m in public_catalog() if m["provider"] == item["provider"]) for item in public_catalog()},
         "video_model_configured": bool(os.getenv("ARK_API_KEY") and os.getenv("SEEDANCE_MODEL")),
-        "image_model_configured": bool(GEMINI_API_KEY),
+        "image_model_configured": any("image_generation" in m["capabilities"] and m["configured"] for m in public_catalog()),\n        "vision_model_configured": any("vision" in m["capabilities"] and m["configured"] for m in public_catalog()),
         "session_configured": bool(SESSION_SECRET and ACCESS_PASSWORD),
     }
 
+
+
+@app.get("/api/v2/models")
+def list_models(_: dict = Depends(require_session)):
+    """Return provider-neutral model capabilities and configuration state; never return secrets."""
+    return {"models": public_catalog()}
+
+
+@app.get("/api/v2/capabilities")
+def list_capabilities(_: dict = Depends(require_session)):
+    models = public_catalog()
+    return {
+        "capabilities": {
+            capability: [m["key"] for m in models if capability in m["capabilities"] and m["configured"]]
+            for capability in ("text", "vision", "image_generation", "video_generation")
+        }
+    }
+
+
+@app.post("/api/v2/models/{model_key}/test")
+def test_model(model_key: str, _: dict = Depends(require_session)):
+    """Safe text-only connectivity test for Ark-compatible chat-completions endpoints."""
+    configs = {m.key: m for m in model_catalog()}
+    config = configs.get(model_key)
+    if not config:
+        raise HTTPException(status_code=404, detail="模型配置不存在")
+    if not config.configured:
+        raise HTTPException(status_code=409, detail="模型尚未配置完整，请检查供应商密钥与模型/接入点 ID")
+    if config.provider != "volcengine":
+        raise HTTPException(status_code=501, detail="该供应商的连接测试适配器尚未实现")
+    key = os.getenv("VOLCENGINE_API_KEY") or os.getenv("ARK_API_KEY")
+    payload = {
+        "model": config.model_id,
+        "messages": [{"role": "user", "content": "Reply with exactly: ONPOINT_CONNECTION_OK"}],
+        "max_tokens": 24,
+        "temperature": 0,
+        "stream": False,
+    }
+    req = Request(
+        config.base_url.rstrip("/") + "/chat/completions",
+        data=json.dumps(payload).encode("utf-8"),
+        headers={"Authorization": "Bearer " + key, "Content-Type": "application/json"},
+        method="POST",
+    )
+    started = time.time()
+    try:
+        with urlopen(req, timeout=30) as response:
+            data = json.loads(response.read().decode("utf-8"))
+        choices = data.get("choices") or []
+        output = (choices[0].get("message") or {}).get("content", "") if choices else ""
+        return {"status": "ok", "model": config.model_id, "latency_ms": round((time.time()-started)*1000), "response_received": bool(output)}
+    except HTTPError as exc:
+        detail = exc.read().decode("utf-8", errors="replace")[:500]
+        code = {401: "AUTH_FAILED", 403: "PERMISSION_DENIED", 404: "MODEL_OR_ENDPOINT_NOT_FOUND", 429: "RATE_LIMITED"}.get(exc.code, "PROVIDER_ERROR")
+        raise HTTPException(status_code=502, detail={"code": code, "provider_status": exc.code, "message": detail})
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail={"code": "NETWORK_OR_TIMEOUT", "message": str(exc)[:300]})
 
 @app.post("/api/auth/login")
 def login(body: LoginRequest):
