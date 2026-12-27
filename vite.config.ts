@@ -25,6 +25,7 @@ export default defineConfig(({ mode }) => {
           main: path.resolve(__dirname, 'index.html'),
           conceptStudio: path.resolve(__dirname, 'concept-studio.html'),
           superCanvas: path.resolve(__dirname, 'super-canvas.html'),
+          nodeStudio: path.resolve(__dirname, 'node-studio.html'),
           aiConsole: path.resolve(__dirname, 'ai-console.html'),
         },
       },
