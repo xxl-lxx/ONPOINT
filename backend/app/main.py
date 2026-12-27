@@ -116,12 +116,17 @@ def _decode_reference(ref: ImageReference) -> bytes:
 
 @app.get("/health")
 def health():
+    models = public_catalog()
+    providers = sorted({m["provider"] for m in models})
     return {
         "status": "ok",
         "service": "onpoint-ai-api",
-        "version": "2.0.0",\n        "platform": "ONPOINT V2",\n        "providers": {item["provider"]: any(m["configured"] for m in public_catalog() if m["provider"] == item["provider"]) for item in public_catalog()},
-        "video_model_configured": bool(os.getenv("ARK_API_KEY") and os.getenv("SEEDANCE_MODEL")),
-        "image_model_configured": any("image_generation" in m["capabilities"] and m["configured"] for m in public_catalog()),\n        "vision_model_configured": any("vision" in m["capabilities"] and m["configured"] for m in public_catalog()),
+        "version": "2.0.0",
+        "platform": "ONPOINT V2",
+        "providers": {provider: any(m["configured"] for m in models if m["provider"] == provider) for provider in providers},
+        "video_model_configured": any("video_generation" in m["capabilities"] and m["configured"] for m in models),
+        "image_model_configured": any("image_generation" in m["capabilities"] and m["configured"] for m in models),
+        "vision_model_configured": any("vision" in m["capabilities"] and m["configured"] for m in models),
         "session_configured": bool(SESSION_SECRET and ACCESS_PASSWORD),
     }
 
