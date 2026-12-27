@@ -7,6 +7,8 @@ import json
 import os
 import secrets
 import time
+import urllib.request
+import urllib.error
 from typing import Literal
 
 from fastapi import Depends, FastAPI, Header, HTTPException
@@ -19,6 +21,9 @@ APP_ENV = os.getenv("APP_ENV", "development")
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "")
 GEMINI_TEXT_MODEL = os.getenv("GEMINI_TEXT_MODEL", "gemini-3.1-flash-lite")
 GEMINI_IMAGE_MODEL = os.getenv("GEMINI_IMAGE_MODEL", "gemini-3.1-flash-image")
+VOLCENGINE_API_KEY = os.getenv("VOLCENGINE_API_KEY", "")
+VOLCENGINE_IMAGE_MODEL = os.getenv("VOLCENGINE_IMAGE_MODEL", "doubao-seedream-5-0-pro-260628")
+VOLCENGINE_BASE_URL = os.getenv("VOLCENGINE_BASE_URL", "https://ark.cn-beijing.volces.com/api/v3")
 ACCESS_PASSWORD = os.getenv("ONPOINT_ACCESS_PASSWORD", "")
 SESSION_SECRET = os.getenv("ONPOINT_SESSION_SECRET", "")
 ALLOWED_ORIGINS = [x.strip() for x in os.getenv("CORS_ORIGINS", "http://localhost:3000,http://localhost:5173").split(",") if x.strip()]
@@ -207,3 +212,69 @@ def generate_concepts(body: GenerationRequest, _: dict = Depends(require_session
         return {"status": "completed", "model": GEMINI_IMAGE_MODEL, "outputs": outputs}
     except Exception as exc:
         raise HTTPException(status_code=502, detail=f"概念图生成失败：{str(exc)[:500]}")
+
+@app.post("/api/v1/concepts/generate/seedream")
+def generate_seedream_concepts(body: GenerationRequest, _: dict = Depends(require_session)):
+    """Generate automotive concept images through Volcengine Ark Seedream."""
+    if not VOLCENGINE_API_KEY:
+        raise HTTPException(status_code=503, detail="服务端尚未配置 VOLCENGINE_API_KEY")
+    prompt = f"""你是一名世界级汽车概念设计总监与汽车视觉创意专家。生成一张高质量汽车概念设计视觉图。
+项目：{body.project_name}
+车型：{body.vehicle_type}；目标市场：{body.target_market}
+目标用户：{body.target_user}
+设计任务：{body.design_brief}
+主导主题：{body.design_theme}
+审美风格：{body.style}
+创新程度：{body.innovation_level}/10
+必须遵守：{body.constraints}
+本轮补充：{body.extra_direction}
+设计要求：完整汽车、前方四分之三视角、整车比例姿态准确、轮径与座舱体量协调、主形面清晰、曲面张力精致、前后端识别鲜明；保持汽车结构可信，避免量产车套壳与无意义装饰；高质量专业汽车设计渲染，干净摄影棚背景；不要文字、水印或拼贴。"""
+    images = [
+        f"data:{ref.mime_type};base64,{base64.b64encode(_decode_reference(ref)).decode('ascii')}"
+        for ref in body.references
+    ]
+    outputs = []
+    for index in range(body.candidate_count):
+        payload = {
+            "model": VOLCENGINE_IMAGE_MODEL,
+            "prompt": prompt,
+            "size": "2K",
+            "output_format": "png",
+            "response_format": "b64_json",
+            "watermark": False,
+        }
+        if images:
+            payload["image"] = images if len(images) > 1 else images[0]
+        request = urllib.request.Request(
+            f"{VOLCENGINE_BASE_URL.rstrip('/')}/images/generations",
+            data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+            headers={
+                "Content-Type": "application/json",
+                "Authorization": f"Bearer {VOLCENGINE_API_KEY}",
+            },
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=240) as response:
+                result = json.loads(response.read().decode("utf-8"))
+            for item in result.get("data", []):
+                encoded = item.get("b64_json")
+                if not encoded and item.get("url"):
+                    with urllib.request.urlopen(item["url"], timeout=60) as image_response:
+                        encoded = base64.b64encode(image_response.read()).decode("ascii")
+                if encoded:
+                    outputs.append({
+                        "index": len(outputs) + 1,
+                        "mime_type": "image/png" if item.get("output_format", "png") == "png" else "image/jpeg",
+                        "data_base64": encoded,
+                    })
+        except urllib.error.HTTPError as exc:
+            detail = exc.read().decode("utf-8", errors="replace")[:700]
+            raise HTTPException(status_code=502, detail=f"Seedream API 调用失败（HTTP {exc.code}）：{detail}")
+        except urllib.error.URLError as exc:
+            raise HTTPException(status_code=502, detail=f"Seedream 网络请求失败：{str(exc.reason)[:300]}")
+        except Exception as exc:
+            raise HTTPException(status_code=502, detail=f"Seedream 图像生成失败：{str(exc)[:400]}")
+    if not outputs:
+        raise HTTPException(status_code=502, detail="Seedream 请求成功，但没有返回可用图像")
+    return {"status": "completed", "model": VOLCENGINE_IMAGE_MODEL, "outputs": outputs}
