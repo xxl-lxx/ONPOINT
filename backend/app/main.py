@@ -194,81 +194,91 @@ def login(body: LoginRequest):
 
 @app.post("/api/v1/references/analyze")
 def analyze_references(body: ReferenceAnalysisRequest, _: dict = Depends(require_session)):
-    client = _client()
-    contents: list = [
-        "你是一名资深汽车造型设计总监。请分析用户上传的参考图，提取可迁移的设计规律，而不是复述物体。"
-        f"重点维度：{body.focus}。请用中文输出：1.可观察事实；2.造型特征；3.可迁移设计原则；"
-        "4.转译到汽车外饰时的建议；5.不建议直接复制的部分。无法确认的信息请明确标注，不要臆测。"
-    ]
+    config = next((m for m in model_catalog() if m.key == "ark-vision"), None)
+    key = os.getenv("VOLCENGINE_API_KEY") or os.getenv("ARK_API_KEY")
+    if not key or not config or not config.model_id:
+        raise HTTPException(status_code=503, detail="Doubao Vision 未配置 API Key 或 Endpoint ID")
+    content = [{
+        "type": "text",
+        "text": (
+            "你是一名资深汽车造型设计总监。分析参考图并提取可迁移设计规律。"
+            f"重点：{body.focus}。中文输出：1可观察事实；2比例姿态与体块；3曲面/结构/灯具特征；"
+            "4可迁移设计原则；5转译到汽车外饰的建议；6不应复制的内容。不要臆测不可见信息。"
+        ),
+    }]
     for ref in body.references:
-        contents.append(types.Part.from_bytes(data=_decode_reference(ref), mime_type=ref.mime_type))
+        encoded = base64.b64encode(_decode_reference(ref)).decode("ascii")
+        content.append({"type": "image_url", "image_url": {"url": f"data:{ref.mime_type};base64,{encoded}"}})
+    payload = {"model": config.model_id, "messages": [{"role": "user", "content": content}],
+               "max_tokens": 3000, "temperature": 0.2, "stream": False}
+    req = Request(config.base_url.rstrip("/") + "/chat/completions",
+                  data=json.dumps(payload, ensure_ascii=False).encode(),
+                  headers={"Authorization": "Bearer " + key, "Content-Type": "application/json"}, method="POST")
     try:
-        response = client.models.generate_content(model=GEMINI_TEXT_MODEL, contents=contents)
-        return {"analysis": response.text or "模型未返回文本分析", "model": GEMINI_TEXT_MODEL}
+        with urlopen(req, timeout=120) as response:
+            data = json.loads(response.read().decode())
+        choices = data.get("choices") or []
+        message = choices[0].get("message", {}) if choices else {}
+        result = message.get("content", "")
+        if isinstance(result, list):
+            result = "\\n".join(part.get("text", "") for part in result if isinstance(part, dict))
+        if not isinstance(result, str) or not result.strip():
+            raise RuntimeError("视觉模型未返回有效分析文本")
+        return {"analysis": result.strip(), "model": config.model_id}
+    except HTTPError as exc:
+        detail = exc.read().decode("utf-8", errors="replace")[:600]
+        code = {401:"AUTH_FAILED",403:"PERMISSION_DENIED",404:"MODEL_OR_ENDPOINT_NOT_FOUND",429:"RATE_LIMITED"}.get(exc.code,"PROVIDER_ERROR")
+        raise HTTPException(status_code=502, detail={"code":code,"provider_status":exc.code,"message":detail})
     except Exception as exc:
-        raise HTTPException(status_code=502, detail=f"参考图分析失败：{str(exc)[:400]}")
+        raise HTTPException(status_code=502, detail=f"火山视觉分析失败：{str(exc)[:400]}")
 
 
 @app.post("/api/v1/concepts/generate")
 def generate_concepts(body: GenerationRequest, _: dict = Depends(require_session)):
-    client = _client()
-    prompt = f"""
-你是一名世界级汽车概念设计总监与汽车视觉创意专家。请生成一张高质量汽车概念设计视觉图。
-项目：{body.project_name}
-车型：{body.vehicle_type}；目标市场：{body.target_market}
-目标用户：{body.target_user}
-设计任务：{body.design_brief}
-主导主题：{body.design_theme}
-审美风格：{body.style}
-创新程度：{body.innovation_level}/10
-必须遵守：{body.constraints}
-本轮补充：{body.extra_direction}
-设计要求：
-- 重点表现完整汽车的整车比例、姿态、轮径、座舱体量、前后悬和轮廓关系。
-- 建立清晰的主形面、体块结构、曲面张力与前后端识别特征。
-- 设计必须具有原创性和专业汽车设计美感，避免常规量产车套壳、无意义装饰堆砌。
-- 视觉表达为高质量汽车设计概念渲染，完整车辆，前方四分之三视角，干净摄影棚背景。
-- 参考图只提取形态规律与设计逻辑，不复制其具体产品或商标。
-- 画面中不要出现文字、标签、水印、拼贴边框或多个视角。
-只输出图像，不要输出文字说明。
-"""
-    contents: list = [{"type": "text", "text": prompt}]
-    for ref in body.references:
-        contents.append({
-            "type": "image",
-            "mime_type": ref.mime_type,
-            "data": base64.b64encode(_decode_reference(ref)).decode("ascii"),
-        })
+    key = os.getenv("VOLCENGINE_API_KEY") or os.getenv("ARK_API_KEY")
+    model = os.getenv("VOLCENGINE_IMAGE_MODEL", "doubao-seedream-5-0-pro-260628")
+    base = os.getenv("VOLCENGINE_BASE_URL", "https://ark.cn-beijing.volces.com/api/v3")
+    if not key:
+        raise HTTPException(status_code=503, detail="未配置火山方舟 API Key")
+    prompt = f"""汽车设计概念渲染。项目：{body.project_name}；车型：{body.vehicle_type}；
+市场：{body.target_market}；用户：{body.target_user}；设计任务：{body.design_brief}；
+设计主题：{body.design_theme}；风格：{body.style}；创新程度：{body.innovation_level}/10；
+约束：{body.constraints}；补充：{body.extra_direction}。
+要求：完整车辆、前方四分之三视角、优秀整车比例和姿态、清晰体块与曲面张力、
+原创汽车设计语言、高级摄影棚渲染；不要文字、水印、拼贴或多视角。"""
+    payload = {"model": model, "prompt": prompt, "size": "2K",
+               "optimize_prompt_options": {"mode": "fast"},
+               "response_format": "url", "watermark": True}
+    if body.references:
+        refs = [f"data:{r.mime_type};base64,{r.data_base64}" for r in body.references]
+        payload["image"] = refs[0] if len(refs) == 1 else refs
+    req = Request(base.rstrip("/") + "/images/generations",
+                  data=json.dumps(payload, ensure_ascii=False).encode(),
+                  headers={"Authorization": "Bearer " + key, "Content-Type": "application/json"}, method="POST")
     outputs = []
     try:
         for index in range(body.candidate_count):
-            interaction = client.interactions.create(
-                model=GEMINI_IMAGE_MODEL,
-                input=contents,
-                response_format={"type": "image", "mime_type": "image/png", "aspect_ratio": "16:9", "image_size": "2K"},
-            )
-            image_data = None
-            mime_type = "image/png"
-            output_image = getattr(interaction, "output_image", None)
-            if output_image and getattr(output_image, "data", None):
-                image_data = base64.b64decode(output_image.data)
-                mime_type = getattr(output_image, "mime_type", None) or mime_type
-            if not image_data:
-                for step in (getattr(interaction, "steps", None) or []):
-                    if getattr(step, "type", None) == "model_output":
-                        for part in (getattr(step, "content", None) or []):
-                            if getattr(part, "type", None) == "image" and getattr(part, "data", None):
-                                image_data = base64.b64decode(part.data)
-                                mime_type = getattr(part, "mime_type", None) or mime_type
-                                break
-                    if image_data:
-                        break
-            if not image_data:
-                raise RuntimeError("模型没有返回图像内容")
-            outputs.append({"index": index + 1, "mime_type": mime_type, "data_base64": base64.b64encode(image_data).decode("ascii")})
-        return {"status": "completed", "model": GEMINI_IMAGE_MODEL, "outputs": outputs}
+            with urlopen(req, timeout=240) as response:
+                data = json.loads(response.read().decode())
+            for item in data.get("data", []):
+                image_url = item.get("url")
+                if not image_url:
+                    continue
+                image_req = Request(image_url, headers={"User-Agent": "ONPOINT/2.0"})
+                with urlopen(image_req, timeout=60) as image_response:
+                    image_bytes = image_response.read()
+                outputs.append({"index": len(outputs)+1, "mime_type": "image/png",
+                                "data_base64": base64.b64encode(image_bytes).decode("ascii")})
+        if not outputs:
+            raise RuntimeError("Seedream 未返回可下载的图片 URL")
+        return {"status":"completed","model":model,"outputs":outputs}
+    except HTTPError as exc:
+        detail = exc.read().decode("utf-8", errors="replace")[:600]
+        code = {401:"AUTH_FAILED",403:"PERMISSION_DENIED",404:"MODEL_OR_ENDPOINT_NOT_FOUND",429:"RATE_LIMITED"}.get(exc.code,"PROVIDER_ERROR")
+        raise HTTPException(status_code=502, detail={"code":code,"provider_status":exc.code,"message":detail})
     except Exception as exc:
-        raise HTTPException(status_code=502, detail=f"概念图生成失败：{str(exc)[:500]}")
+        raise HTTPException(status_code=502, detail=f"Seedream 生成失败：{str(exc)[:500]}")
+
 
 class VideoRequest(BaseModel):
     prompt: str = Field(min_length=1, max_length=1500)
