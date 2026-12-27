@@ -44,3 +44,15 @@ For each active development run, update this file and task queue with:
 - newly discovered blockers and required owner action;
 - next task.
 Do not imply background work between active runs.
+
+
+## Multi-agent development organization (2026-12-27)
+- Confirmed product-owner choice: one orchestrator + six specialist agents; parallelism C (all independent tasks concurrently).
+- Added Codex specialist configurations under `.codex/agents/`: model_engineer, backend_architect, workflow_engineer, asset_engineer, qa_engineer, frontend_experience.
+- Added `.codex/config.toml` with bounded agent concurrency (8 threads, depth 2).
+- Added `docs/V2_MULTI_AGENT_BRANCHING.md` defining isolated worktrees, task branches, file ownership, integration and dependency rules.
+- Added `docs/V2_ACCEPTANCE_GATES.md` defining per-task, integration, live acceptance and release gates.
+- Updated `AGENTS.md` and `docs/V2_TASK_QUEUE.md` to require the orchestrator and parallel lanes.
+- GitHub commits created for this setup: `cc736ad`, `9d4f2c6`, `4b786e8`, `4523d2e`, `ce61181`, `0bde120`, `17ea50f`, `3e0a984`, `af6fcea`, `7e9bdaa`, `43dbf20`.
+- Status: configuration and role instructions are committed to the repository. They are **not yet proof that Codex has launched six running agents**. The user must open the repository in Codex and start the orchestrator task; Codex support for custom agent discovery should be confirmed in the installed version.
+- No production deployment, paid live model calls or legacy service changes were performed.
