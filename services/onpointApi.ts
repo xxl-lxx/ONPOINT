@@ -37,3 +37,7 @@ export function generateConcepts(payload: ConceptRequest) {
 export function analyzeReferences(payload: { references: ImageReference[]; focus?: string }) {
   return request<{analysis:string;model:string}>('/api/v1/references/analyze', { method: 'POST', body: JSON.stringify(payload) });
 }
+
+export function generateSeedreamConcepts(payload: ConceptRequest) {
+  return request<ConceptResponse>('/api/v1/concepts/generate/seedream', { method: 'POST', body: JSON.stringify(payload) });
+}
