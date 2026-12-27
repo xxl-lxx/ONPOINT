@@ -73,3 +73,12 @@ Entry: `/node-studio.html`
 - Node positions, edges and image payloads persist in the current browser only; cloud sync and multi-user collaboration are not included.
 - Crop, Painter/Mask, Router, reusable workflow templates, undo/redo and server-side job queue are planned follow-on work.
 - Validate the build and Render preview before merging this development branch into the deployed branch.
+
+
+### Isolated Render preview deployment
+- A separate blueprint file is provided at `render-v1-preview.yaml`.
+- Create a **new** Render Blueprint using this file and branch `feat/super-canvas-v1-node-engine`; do not apply it to the existing production Blueprint.
+- It provisions only the static frontend service `onpoint-super-canvas-v1-preview` and points it at the existing API `https://onpoint-ai-api.onrender.com`.
+- Expected preview URL after Render provisions the service: `https://onpoint-super-canvas-v1-preview.onrender.com`.
+- No production service, production branch, API secret, or existing Render environment variable is changed by this preview blueprint.
+- Render dashboard access is required to create the Blueprint and start the first deployment. This repository integration cannot directly operate the user's Render account.
