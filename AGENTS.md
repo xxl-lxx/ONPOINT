@@ -42,3 +42,13 @@ A feature is done only when:
 
 ## Reporting
 Keep the progress tracker factual. Separate implemented, tested, deployed and accepted states. Surface blockers immediately and name the exact owner action required. No claim of continuous work between active Codex runs; use Codex task/automation facilities available in the installed environment and report when a run has stopped or needs approval.
+
+
+## Multi-agent organization
+- The main Codex agent is the sole orchestrator and integration owner.
+- Six specialist agents are defined under `.codex/agents/`: model_engineer, backend_architect, workflow_engineer, asset_engineer, qa_engineer, frontend_experience.
+- Read `docs/V2_MULTI_AGENT_BRANCHING.md` before launching parallel work.
+- Read `docs/V2_ACCEPTANCE_GATES.md` before merging or declaring any task complete.
+- Parallelism policy is C (all independent workstreams may run concurrently), but every specialist must use an isolated worktree and task branch. Never have agents concurrently edit the same file or migration.
+- The orchestrator owns shared contracts, dependency manifests, migrations coordination, progress tracker, task queue, integration merges and release decisions.
+- QA is independent and must review implementation evidence, not simply trust agent summaries.
