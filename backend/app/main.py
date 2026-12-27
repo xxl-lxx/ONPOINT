@@ -7,6 +7,9 @@ import json
 import os
 import secrets
 import time
+import re
+from urllib.request import Request, urlopen
+from urllib.error import HTTPError
 from typing import Literal
 
 from fastapi import Depends, FastAPI, Header, HTTPException
@@ -116,6 +119,7 @@ def health():
         "status": "ok",
         "service": "onpoint-ai-api",
         "version": "0.2.0",
+        "video_model_configured": bool(os.getenv("ARK_API_KEY") and os.getenv("SEEDANCE_MODEL")),
         "image_model_configured": bool(GEMINI_API_KEY),
         "session_configured": bool(SESSION_SECRET and ACCESS_PASSWORD),
     }
@@ -207,3 +211,46 @@ def generate_concepts(body: GenerationRequest, _: dict = Depends(require_session
         return {"status": "completed", "model": GEMINI_IMAGE_MODEL, "outputs": outputs}
     except Exception as exc:
         raise HTTPException(status_code=502, detail=f"概念图生成失败：{str(exc)[:500]}")
+
+class VideoRequest(BaseModel):
+    prompt: str = Field(min_length=1, max_length=1500)
+    image: ImageReference
+
+
+def _ark_video(task_id="", payload=None):
+    key = os.getenv("ARK_API_KEY")
+    if not key or not os.getenv("SEEDANCE_MODEL"):
+        raise HTTPException(503, "请在后端配置 ARK_API_KEY 和 SEEDANCE_MODEL")
+    url = "https://ark.cn-beijing.volces.com/api/v3/contents/generations/tasks"
+    if task_id:
+        if not re.fullmatch(r"[a-zA-Z0-9_-]{1,128}", task_id):
+            raise HTTPException(400, "任务编号无效")
+        url += "/" + task_id
+    req = Request(url, data=json.dumps(payload).encode() if payload else None,
+                  headers={"Authorization": "Bearer " + key, "Content-Type": "application/json"})
+    try:
+        with urlopen(req, timeout=45) as response:
+            return json.load(response)
+    except HTTPError as exc:
+        raise HTTPException(502, f"方舟返回 HTTP {exc.code}，请检查模型权限与额度")
+    except (OSError, ValueError):
+        raise HTTPException(502, "方舟请求异常，请先核对任务记录再重试")
+
+
+@app.post("/api/v1/videos")
+def create_video(body: VideoRequest, _: dict = Depends(require_session)):
+    _decode_reference(body.image)
+    data = f"data:{body.image.mime_type};base64,{body.image.data_base64}"
+    result = _ark_video(payload={"model": os.getenv("SEEDANCE_MODEL"), "content": [
+        {"type": "text", "text": body.prompt},
+        {"type": "image_url", "image_url": {"url": data}, "role": "first_frame"}
+    ]})
+    if not result.get("id"):
+        raise HTTPException(502, "方舟未返回任务编号")
+    return {"id": result["id"]}
+
+
+@app.get("/api/v1/videos/{task_id}")
+def video_status(task_id: str, _: dict = Depends(require_session)):
+    result = _ark_video(task_id)
+    return {"status": result.get("status"), "video_url": (result.get("content") or {}).get("video_url")}
