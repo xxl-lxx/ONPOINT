@@ -50,3 +50,26 @@ Render serves the Vite `dist` directory and the FastAPI backend as separate serv
 - Canvas interactions currently include image placement, drag, selection, delete and download. This is not yet a full node-graph editor or collaborative infinite canvas.
 - Model generation depends on valid Render secrets and Gemini model availability. The frontend reports API errors rather than simulating successful output.
 - Authentication is a shared access-password prototype, not production identity/roles/quotas.
+
+
+## Super Canvas V1.0 — Node Engine (active development)
+
+Development branch: `feat/super-canvas-v1-node-engine`
+
+Entry: `/node-studio.html`
+
+### V1.0 foundation delivered in this branch
+- Dark infinite-workspace canvas with pan/zoom-ready world coordinates.
+- Node library: Prompt, Image Input, AI Analysis, Image Model, Output.
+- Draggable nodes, input/output port connection, SVG edge rendering, selection and deletion.
+- Node inspector for labels and model generation controls.
+- Workflow save/restore in browser localStorage.
+- Real backend calls reuse `services/onpointApi.ts`: authenticated reference analysis and Gemini image generation.
+- Generated outputs are placed back onto the canvas with download links.
+- Existing Workbench / Studio / Super Canvas entry remains available; the legacy Super Canvas links to the V1 node workspace.
+
+### Current V1.0 scope boundaries
+- The current executor invokes the existing reference-analysis and concept-generation endpoints; it is not yet a general-purpose arbitrary DAG scheduler.
+- Node positions, edges and image payloads persist in the current browser only; cloud sync and multi-user collaboration are not included.
+- Crop, Painter/Mask, Router, reusable workflow templates, undo/redo and server-side job queue are planned follow-on work.
+- Validate the build and Render preview before merging this development branch into the deployed branch.
