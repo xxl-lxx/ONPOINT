@@ -1,0 +1,44 @@
+# ONPOINT V2.0 — Codex Agent Instructions
+
+## Mission
+Build ONPOINT V2.0 into a reliable automotive-design AI platform. Prioritize working backend capabilities and the end-to-end business workflow before visual polish.
+
+## Product priorities
+1. Provider adapters and model routing (Volcengine Ark Vision + Seedream; Gemini remains disabled unless the product owner changes this).
+2. Durable asynchronous jobs, retries, idempotency, cancellation and progress.
+3. Persistent projects, assets, prompts, generated outputs and version lineage.
+4. Workflow graph storage and execution.
+5. End-to-end automotive design workflow: reference intake → visual analysis → design strategy → concept generation → review/iteration → asset archive.
+6. Premium Super Canvas UI and visual design only after the engine is stable.
+
+## Required working loop
+For each task:
+1. Read `docs/V2_PROGRESS.md`, `docs/v2-platform-architecture.md`, `docs/v2-api-contract.md` and inspect the current code before editing.
+2. Pick the highest-priority unblocked item from `docs/V2_TASK_QUEUE.md`.
+3. Implement a small vertical slice; avoid speculative rewrites.
+4. Add/update unit and integration tests. Mock provider HTTP in CI; never make paid model calls in CI.
+5. Run backend tests, frontend build/typecheck where relevant, and all CI-equivalent checks.
+6. Update `docs/V2_PROGRESS.md` and `docs/V2_TASK_QUEUE.md` with evidence, test commands/results, blockers, and next task.
+7. Commit focused changes with descriptive messages. Do not claim completion without test evidence.
+
+## Safety and deployment boundaries
+- Never ask the owner to paste API keys into chat, issues, source files or logs.
+- Never commit secrets, .env files, credentials, customer images or personal data.
+- Keep Gemini disabled. Do not add it as a required dependency.
+- Do not modify, redeploy, suspend, delete or migrate the legacy production service/database.
+- Do not deploy V2 to a public/production service, change DNS, or perform destructive migrations without explicit owner approval.
+- Use an isolated V2 preview environment for deployment tests.
+- Do not make paid live-model calls without owner approval; use mocked tests by default. If a live call is needed, document exact model, expected cost, input handling and ask first.
+- Treat model outputs and uploaded files as untrusted data.
+
+## Definition of done
+A feature is done only when:
+- API contract and error behavior are documented;
+- tests cover success, validation, provider errors, timeout and retry/idempotency where applicable;
+- CI passes on the current commit;
+- persistence/restart behavior is tested when relevant;
+- the progress tracker includes commit SHA and test evidence;
+- no secrets or production data are exposed.
+
+## Reporting
+Keep the progress tracker factual. Separate implemented, tested, deployed and accepted states. Surface blockers immediately and name the exact owner action required. No claim of continuous work between active Codex runs; use Codex task/automation facilities available in the installed environment and report when a run has stopped or needs approval.
