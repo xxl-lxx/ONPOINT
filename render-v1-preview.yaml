@@ -1,0 +1,12 @@
+# Separate Render preview service for Super Canvas V1.0.
+# Create this as a NEW Blueprint using this file; do not apply it to the production Blueprint.
+services:
+  - type: web
+    name: onpoint-super-canvas-v1-preview
+    runtime: static
+    branch: feat/super-canvas-v1-node-engine
+    buildCommand: npm install && npm run build
+    staticPublishPath: ./dist
+    envVars:
+      - key: VITE_API_BASE_URL
+        value: https://onpoint-ai-api.onrender.com

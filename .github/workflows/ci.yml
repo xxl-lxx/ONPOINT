@@ -1,7 +1,7 @@
 name: ONPOINT CI
 on:
   pull_request:
-    branches: [main]
+    branches: [main, "feat/concept-creation-studio-v0.1"]
   push:
     branches: [main, "feat/**"]
 jobs:
