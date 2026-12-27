@@ -69,3 +69,15 @@ Parallel dispatch constraints:
 3. Require task ID, base SHA, changed files and test evidence in each handoff.
 4. Integrate one PR at a time; run focused tests and full CI after every merge.
 5. Stop and request owner approval for paid live model calls, public deployment, production cutover or destructive migration.
+
+
+## Expanded product capability backlog
+See `docs/ONPOINT_PRODUCT_TASK_QUEUE.md` for the full prioritized backlog covering:
+- weekly design intelligence publishing;
+- automotive design resource library;
+- Vizcom-style sketch/image generation;
+- professional sketch and geometry controls;
+- Weavy-style node workflow engine;
+- TapNow-style creative interaction and authorized integration;
+- governed AI specialist agents.
+The product roadmap and ownership matrix are in `docs/ONPOINT_PRODUCT_ROADMAP.md` and `docs/ONPOINT_DOMAIN_OWNERSHIP.md`.
