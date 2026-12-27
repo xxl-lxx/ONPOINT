@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "dev:api": "uvicorn app.main:app --app-dir backend --reload --port 8000"
   },
   "dependencies": {
     "react": "^19.2.0",
