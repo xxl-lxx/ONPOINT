@@ -56,3 +56,9 @@ Do not imply background work between active runs.
 - GitHub commits created for this setup: `cc736ad`, `9d4f2c6`, `4b786e8`, `4523d2e`, `ce61181`, `0bde120`, `17ea50f`, `3e0a984`, `af6fcea`, `7e9bdaa`, `43dbf20`.
 - Status: configuration and role instructions are committed to the repository. They are **not yet proof that Codex has launched six running agents**. The user must open the repository in Codex and start the orchestrator task; Codex support for custom agent discovery should be confirmed in the installed version.
 - No production deployment, paid live model calls or legacy service changes were performed.
+
+
+## Expanded product direction (2026-12-27)
+- Product owner clarified that ONPOINT's long-term platform scenarios include weekly design intelligence publishing, automotive design resource library, Vizcom-style image generation, sketch generation with professional design controls, Weavy-style node workflows, TapNow-style creative interaction/workflows, and AI agents.
+- Added `docs/ONPOINT_PRODUCT_ROADMAP.md`, `docs/ONPOINT_DOMAIN_OWNERSHIP.md`, and `docs/ONPOINT_PRODUCT_TASK_QUEUE.md`.
+- These are roadmap/specification artifacts, not implemented features. Capability status must remain planned until code, tests and acceptance evidence exist.
