@@ -4,6 +4,7 @@ import base64
 import hashlib
 import hmac
 import json
+import logging
 import os
 import secrets
 import time
@@ -27,6 +28,8 @@ VOLCENGINE_BASE_URL = os.getenv("VOLCENGINE_BASE_URL", "https://ark.cn-beijing.v
 ACCESS_PASSWORD = os.getenv("ONPOINT_ACCESS_PASSWORD", "")
 SESSION_SECRET = os.getenv("ONPOINT_SESSION_SECRET", "")
 ALLOWED_ORIGINS = [x.strip() for x in os.getenv("CORS_ORIGINS", "http://localhost:3000,http://localhost:5173").split(",") if x.strip()]
+
+logger = logging.getLogger('onpoint.api')
 
 app = FastAPI(title="ONPOINT AI API", version="0.2.0", docs_url="/api/docs" if APP_ENV != "production" else None)
 app.add_middleware(
@@ -216,6 +219,9 @@ def generate_concepts(body: GenerationRequest, _: dict = Depends(require_session
 @app.post("/api/v1/concepts/generate/seedream")
 def generate_seedream_concepts(body: GenerationRequest, _: dict = Depends(require_session)):
     """Generate automotive concept images through Volcengine Ark Seedream."""
+    request_id = secrets.token_hex(4)
+    started = time.monotonic()
+    logger.info("seedream[%s] request_received model=%s candidates=%s refs=%s", request_id, VOLCENGINE_IMAGE_MODEL, body.candidate_count, len(body.references))
     if not VOLCENGINE_API_KEY:
         raise HTTPException(status_code=503, detail="服务端尚未配置 VOLCENGINE_API_KEY")
     prompt = f"""你是一名世界级汽车概念设计总监与汽车视觉创意专家。生成一张高质量汽车概念设计视觉图。
@@ -235,6 +241,7 @@ def generate_seedream_concepts(body: GenerationRequest, _: dict = Depends(requir
     ]
     outputs = []
     for index in range(body.candidate_count):
+        logger.info("seedream[%s] candidate_start index=%s", request_id, index + 1)
         payload = {
             "model": VOLCENGINE_IMAGE_MODEL,
             "prompt": prompt,
@@ -255,26 +262,35 @@ def generate_seedream_concepts(body: GenerationRequest, _: dict = Depends(requir
             method="POST",
         )
         try:
+            logger.info("seedream[%s] provider_request_start index=%s", request_id, index + 1)
             with urllib.request.urlopen(request, timeout=240) as response:
-                result = json.loads(response.read().decode("utf-8"))
+                raw = response.read()
+                logger.info("seedream[%s] provider_response status=%s bytes=%s elapsed=%.1fs", request_id, response.status, len(raw), time.monotonic()-started)
+                result = json.loads(raw.decode("utf-8"))
+            logger.info("seedream[%s] provider_payload keys=%s", request_id, list(result.keys()))
             for item in result.get("data", []):
                 encoded = item.get("b64_json")
                 if not encoded and item.get("url"):
                     with urllib.request.urlopen(item["url"], timeout=60) as image_response:
                         encoded = base64.b64encode(image_response.read()).decode("ascii")
                 if encoded:
+                    logger.info("seedream[%s] image_received index=%s encoded_chars=%s", request_id, index + 1, len(encoded))
                     outputs.append({
                         "index": len(outputs) + 1,
                         "mime_type": "image/png" if item.get("output_format", "png") == "png" else "image/jpeg",
                         "data_base64": encoded,
                     })
         except urllib.error.HTTPError as exc:
+            logger.exception("seedream[%s] provider_http_error index=%s status=%s", request_id, index + 1, exc.code)
             detail = exc.read().decode("utf-8", errors="replace")[:700]
             raise HTTPException(status_code=502, detail=f"Seedream API 调用失败（HTTP {exc.code}）：{detail}")
         except urllib.error.URLError as exc:
+            logger.exception("seedream[%s] provider_network_error index=%s", request_id, index + 1)
             raise HTTPException(status_code=502, detail=f"Seedream 网络请求失败：{str(exc.reason)[:300]}")
         except Exception as exc:
+            logger.exception("seedream[%s] generation_error index=%s", request_id, index + 1)
             raise HTTPException(status_code=502, detail=f"Seedream 图像生成失败：{str(exc)[:400]}")
     if not outputs:
         raise HTTPException(status_code=502, detail="Seedream 请求成功，但没有返回可用图像")
+    logger.info("seedream[%s] completed images=%s elapsed=%.1fs", request_id, len(outputs), time.monotonic()-started)
     return {"status": "completed", "model": VOLCENGINE_IMAGE_MODEL, "outputs": outputs}
