@@ -16,7 +16,8 @@ from fastapi import Depends, FastAPI, Header, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from google import genai
 from google.genai import types
-from pydantic import BaseModel, Field\n\nfrom .model_registry import public_catalog, model_catalog
+from pydantic import BaseModel, Field
+from .model_registry import public_catalog, model_catalog
 
 APP_ENV = os.getenv("APP_ENV", "development")
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "")
