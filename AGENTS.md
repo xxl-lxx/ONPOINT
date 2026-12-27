@@ -52,3 +52,8 @@ Keep the progress tracker factual. Separate implemented, tested, deployed and ac
 - Parallelism policy is C (all independent workstreams may run concurrently), but every specialist must use an isolated worktree and task branch. Never have agents concurrently edit the same file or migration.
 - The orchestrator owns shared contracts, dependency manifests, migrations coordination, progress tracker, task queue, integration merges and release decisions.
 - QA is independent and must review implementation evidence, not simply trust agent summaries.
+
+
+## Expanded product scope
+The platform roadmap is defined in `docs/ONPOINT_PRODUCT_ROADMAP.md`. The product is broader than a canvas: weekly automotive design intelligence, professional resource library, sketch-to-image generation and controls, node-based workflows, creative interaction integrations, and governed AI agents are first-class domains.
+Use `docs/ONPOINT_DOMAIN_OWNERSHIP.md` for specialist ownership and `docs/ONPOINT_PRODUCT_TASK_QUEUE.md` for capability delivery. Treat Vizcom/Weavy/TapNow as capability references, not permission to copy proprietary UI/code or call private APIs. Integrate external products only through authorized documented connectors/APIs.
