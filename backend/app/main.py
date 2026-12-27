@@ -238,6 +238,7 @@ def analyze_references(body: ReferenceAnalysisRequest, _: dict = Depends(require
         raise HTTPException(status_code=502, detail=f"火山视觉分析失败：{str(exc)[:400]}")
 
 
+@app.post("/api/v1/concepts/generate/seedream")
 @app.post("/api/v1/concepts/generate")
 def generate_concepts(body: GenerationRequest, _: dict = Depends(require_session)):
     key = os.getenv("VOLCENGINE_API_KEY") or os.getenv("ARK_API_KEY")
