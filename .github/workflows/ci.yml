@@ -1,9 +1,9 @@
 name: ONPOINT CI
 on:
   pull_request:
-    branches: [main, "feat/concept-creation-studio-v0.1"]
+    branches: [main, "feat/concept-creation-studio-v0.1", "rebuild/onpoint-platform-v2"]
   push:
-    branches: [main, "feat/**"]
+    branches: [main, "feat/**", "rebuild/**"]
 jobs:
   frontend:
     runs-on: ubuntu-latest
